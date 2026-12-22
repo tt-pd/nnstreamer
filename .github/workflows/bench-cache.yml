@@ -1,0 +1,81 @@
+name: bench-cache
+# Compare actions/cache (baseline) with yoshi-taka/fast-cache-action on the same synthetic payload.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: runner label
+        default: ubuntu-24.04
+env:
+  PATHS: |
+    /var/cache/yocto/downloads
+    /var/cache/yocto/sstate-cache
+    /var/cache/yocto/persistent
+  FAST: yoshi-taka/fast-cache-action
+jobs:
+  bench:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1, sparse-checkout: .bench }
+      - name: prepare dirs
+        run: sudo mkdir --mode a=rwx --parents /var/cache/yocto
+      - name: generate payload
+        run: ./.bench/gen.sh yocto /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent
+      - name: manifest before
+        run: ./.bench/manifest.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent > /tmp/manifest.before
+      - run: ./.bench/mark.sh start-save-base1
+      - uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "bench-base-1-${{ github.run_id }}" }
+      - run: ./.bench/mark.sh end-save-base1
+      - run: ./.bench/mark.sh start-save-fast1
+      - uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "bench-fast-1-${{ github.run_id }}" }
+      - run: ./.bench/mark.sh end-save-fast1
+      - run: ./.bench/mark.sh start-save-fast2
+      - uses: yoshi-taka/fast-cache-action/save@v0.3.1
+        with: { path: "${{ env.PATHS }}", key: "bench-fast-2-${{ github.run_id }}" }
+      - run: ./.bench/mark.sh end-save-fast2
+      - run: ./.bench/mark.sh start-save-base2
+      - uses: actions/cache/save@v4
+        with: { path: "${{ env.PATHS }}", key: "bench-base-2-${{ github.run_id }}" }
+      - run: ./.bench/mark.sh end-save-base2
+      - name: clean + drop page cache (base1 actions/cache/restore@v4 base-1)
+        run: ./.bench/clean.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent
+      - run: ./.bench/mark.sh start-restore-base1 actions/cache/restore@v4 base-1
+      - id: r-base1 actions/cache/restore@v4 base-1
+        uses: 
+        with: { path: "${{ env.PATHS }}", key: "bench--${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-restore-base1 actions/cache/restore@v4 base-1
+      - name: verify (base1 actions/cache/restore@v4 base-1)
+        run: ./.bench/manifest.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent | diff - /tmp/manifest.before && echo "restore base1 actions/cache/restore@v4 base-1 verified"
+      - name: clean + drop page cache (fast1 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-1)
+        run: ./.bench/clean.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent
+      - run: ./.bench/mark.sh start-restore-fast1 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-1
+      - id: r-fast1 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-1
+        uses: 
+        with: { path: "${{ env.PATHS }}", key: "bench--${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-restore-fast1 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-1
+      - name: verify (fast1 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-1)
+        run: ./.bench/manifest.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent | diff - /tmp/manifest.before && echo "restore fast1 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-1 verified"
+      - name: clean + drop page cache (fast2 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-2)
+        run: ./.bench/clean.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent
+      - run: ./.bench/mark.sh start-restore-fast2 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-2
+      - id: r-fast2 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-2
+        uses: 
+        with: { path: "${{ env.PATHS }}", key: "bench--${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-restore-fast2 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-2
+      - name: verify (fast2 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-2)
+        run: ./.bench/manifest.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent | diff - /tmp/manifest.before && echo "restore fast2 yoshi-taka/fast-cache-action/restore@v0.3.1 fast-2 verified"
+      - name: clean + drop page cache (base2 actions/cache/restore@v4 base-2)
+        run: ./.bench/clean.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent
+      - run: ./.bench/mark.sh start-restore-base2 actions/cache/restore@v4 base-2
+      - id: r-base2 actions/cache/restore@v4 base-2
+        uses: 
+        with: { path: "${{ env.PATHS }}", key: "bench--${{ github.run_id }}", fail-on-cache-miss: true }
+      - run: ./.bench/mark.sh end-restore-base2 actions/cache/restore@v4 base-2
+      - name: verify (base2 actions/cache/restore@v4 base-2)
+        run: ./.bench/manifest.sh /var/cache/yocto/downloads /var/cache/yocto/sstate-cache /var/cache/yocto/persistent | diff - /tmp/manifest.before && echo "restore base2 actions/cache/restore@v4 base-2 verified"
+      - name: summary
+        run: ./.bench/summary.sh
